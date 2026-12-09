@@ -1,15 +1,30 @@
 import posix as _p
 
+_M0 = r'''
+def _run_m0(fd, c0, nl, op, _p, _we):
+    cs = [c0[nl + 1:]]
+    while c := _p.read(fd, 65536):
+        cs.append(c)
+    t = b"".join(cs).split()
+    r = [b"0" if t[i] == t[i + 1] else b"-1" for i in range(0, len(t), 2)]
+    r.append(b"")
+    _we(op, b"\n".join(r))
+'''
+
 _BIDIR = r'''
-def _run_bidir(raw, n, m, out_path, _SCAN, _write_all):
+def _run_bidir(fd, c0, n, m, op, _SCAN, _p, _we):
     from _heapq import heappop, heappush
+    cs = [c0]
+    while c := _p.read(fd, 65536):
+        cs.append(c)
+    raw = b"".join(cs)
     lines = raw.splitlines()
     qlines = lines[1 + m:]
     uniq_q = list(set(qlines))
     if len(uniq_q) > 64:
-        return False
+        return raw
     edge_bytes = b",".join(lines[1 : 1 + m]).replace(b" ", b",")
-    enums = _SCAN("[" + edge_bytes.decode("ascii") + "]", 0)[0]
+    enums = _SCAN(f"[{edge_bytes.decode('latin1')}]", 0)[0]
     shift = (n - 1).bit_length() or 1
     mask = (1 << shift) - 1
     fadj = [[] for _ in range(n)]
@@ -17,8 +32,8 @@ def _run_bidir(raw, n, m, out_path, _SCAN, _write_all):
     it = iter(enums)
     for u, v, w in zip(it, it, it):
         wsh = w << shift
-        fadj[u].append(wsh + v - u)
-        radj[v].append(wsh + u - v)
+        fadj[u].append(wsh + (v - u))
+        radj[v].append(wsh + (u - v))
     INF_K = (1 << 56) << shift
     df = [INF_K] * n
     dr = [INF_K] * n
@@ -87,21 +102,19 @@ def _run_bidir(raw, n, m, out_path, _SCAN, _write_all):
                             cand = (fv - v) + (nd - v)
                             if cand < best:
                                 best = cand
-        ans_map[ql] = b"-1" if best is INF_K else str(best >> shift).encode("ascii")
+        ans_map[ql] = b"-1" if best is INF_K else str(best >> shift).encode("latin1")
         for u in tf:
             df[u] = INF_K
         for u in tr:
             dr[u] = INF_K
-    _write_all(out_path, b"\n".join(map(ans_map.__getitem__, qlines)) + b"\n")
-    return True
+    _we(op, b"\n".join(map(ans_map.__getitem__, qlines)) + b"\n")
 '''
 
 _DIAL = r'''
-def _run_dial(nums, n, m, q, qs, max_w, uniq_srcs, out_path, _write_all):
+def _run_dial(nums, n, m, q, qs, max_w, uniq_srcs, op, _we):
     from itertools import islice
     adj = [[] for _ in range(n)]
     it = iter(nums)
-    next(it); next(it); next(it)
     for u, v, w in islice(zip(it, it, it), m):
         adj[u].append((v, w))
     INF = (n - 1) * max_w + 1
@@ -145,15 +158,13 @@ def _run_dial(nums, n, m, q, qs, max_w, uniq_srcs, out_path, _write_all):
                                 in_b += 1
     _str = str
     qend = qs + 2 * q
-    out = "\n".join([
-        "-1" if (d := dists[s][t]) is INF else _str(d)
-        for s, t in zip(nums[qs:qend:2], nums[qs + 1:qend:2])
-    ]) + "\n"
-    _write_all(out_path, out.encode("ascii"))
+    res = ["-1" if (d := dists[s][t]) is INF else _str(d) for s, t in zip(nums[qs:qend:2], nums[qs + 1:qend:2])]
+    res.append("")
+    _we(op, "\n".join(res).encode("latin1"))
 '''
 
 _SPARSE = r'''
-def _run_sparse(nums, n, q, qs, shift, mask, INF_K, adj, out_path, _write_all):
+def _run_sparse(nums, n, q, qs, shift, mask, INF_K, adj, op, _we):
     from _heapq import heappop, heappush
     from itertools import islice
     by_src = {}
@@ -234,7 +245,8 @@ def _run_sparse(nums, n, q, qs, shift, mask, INF_K, adj, out_path, _write_all):
             dt = dist[g[k]]
             if dt < limit:
                 ans[g[k + 1]] = _str((dt - base_k) >> shift)
-    _write_all(out_path, ("\n".join(ans) + "\n").encode("ascii"))
+    ans.append("")
+    _we(op, "\n".join(ans).encode("latin1"))
 '''
 
 _CORE = r'''
@@ -259,33 +271,64 @@ class _C:
 _SCAN = _json.make_scanner(_C())
 _TR = bytes.maketrans(b" \n", b",,")
 
-def _solve_core(raw, n, m, q, out_path, _write_all):
+def _solve_core(fd, sz, c0, nl, n, m, q, op, _p, _we):
+    raw_fb = None
     if q >= 4000 and n >= 500:
-        tail = raw[-4096:].splitlines()[-64:]
+        tail = _p.pread(fd, 4096, max(0, sz - 4096)).splitlines()[1:][-64:]
         if len(tail) >= 32 and len(set(tail)) * 2 < len(tail):
             ns = {}
             exec(_BIDIR, ns)
-            if ns["_run_bidir"](raw, n, m, out_path, _SCAN, _write_all):
-                return
+            raw_fb = ns["_run_bidir"](fd, c0, n, m, op, _SCAN, _p, _we)
 
-    if raw[-1] == 10:
-        s_json = "[" + raw.translate(_TR).decode("ascii") + "0]"
+    if raw_fb is not None:
+        body = raw_fb[nl + 1:]
+        if body[-1] == 10:
+            nums = _SCAN(f"[{body.translate(_TR).decode('latin1')}0]", 0)[0]
+        else:
+            nums = _SCAN(f"[{body.translate(_TR).decode('latin1')}]", 0)[0]
     else:
-        s_json = "[" + raw.translate(_TR).decode("ascii") + "]"
-    nums = _SCAN(s_json, 0)[0]
+        nums = []
+        ext = nums.extend
+        rem = c0[nl + 1:]
+        j = rem.rfind(b"\n")
+        if j > 0:
+            ext(_SCAN(f"[{rem[:j].translate(_TR).decode('latin1')}]", 0)[0])
+            rem = rem[j + 1:]
+        elif j == 0:
+            rem = rem[1:]
+        _read = _p.read
+        while True:
+            c = _read(fd, 65536)
+            if not c:
+                break
+            if rem:
+                c = rem + c
+            j = c.rfind(b"\n")
+            if j > 0:
+                ext(_SCAN(f"[{c[:j].translate(_TR).decode('latin1')}]", 0)[0])
+                rem = c[j + 1:]
+            elif j == 0:
+                rem = c[1:]
+            else:
+                rem = c
+        if rem:
+            if rem[-1] == 10:
+                rem = rem[:-1]
+            if rem:
+                ext(_SCAN(f"[{rem.translate(_TR).decode('latin1')}]", 0)[0])
 
-    qs = 3 + 3 * m
+    qs = 3 * m
     qend = qs + 2 * q
     uniq_srcs = set(islice(nums, qs, qend, 2))
     n_srcs = len(uniq_srcs)
 
-    sample_max = max(islice(nums, 5, min(qs, 197), 3))
+    sample_max = max(islice(nums, 2, min(qs, 194), 3))
     if sample_max <= 1000000000:
-        max_w = max(islice(nums, 5, qs, 3))
+        max_w = max(islice(nums, 2, qs, 3))
         if max_w <= 64 and m >= 1000 and n_srcs <= 12:
             ns = {}
             exec(_DIAL, ns)
-            ns["_run_dial"](nums, n, m, q, qs, max_w, uniq_srcs, out_path, _write_all)
+            ns["_run_dial"](nums, n, m, q, qs, max_w, uniq_srcs, op, _we)
             return
         INF_D = (n - 1) * max_w + 1
     else:
@@ -301,9 +344,8 @@ def _solve_core(raw, n, m, q, out_path, _write_all):
     _type = type
     _list = list
     it = iter(nums)
-    next(it); next(it); next(it)
     for u, v, w in islice(zip(it, it, it), m):
-        de = (w << shift) + v - u
+        de = (w << shift) + (v - u)
         cur = adj[u]
         if cur is None:
             adj[u] = de
@@ -315,7 +357,7 @@ def _solve_core(raw, n, m, q, out_path, _write_all):
     if n_srcs > 8:
         ns = {}
         exec(_SPARSE, ns)
-        ns["_run_sparse"](nums, n, q, qs, shift, mask, INF_K, adj, out_path, _write_all)
+        ns["_run_sparse"](nums, n, q, qs, shift, mask, INF_K, adj, op, _we)
         return
 
     dists = [None] * n
@@ -373,102 +415,86 @@ def _solve_core(raw, n, m, q, out_path, _write_all):
                                                 break
 
     _str = str
-    out = "\n".join([
-        "-1" if (d := dists[s][t]) is INF_K else _str(d >> shift)
-        for s, t in zip(nums[qs:qend:2], nums[qs + 1:qend:2])
-    ]) + "\n"
-    _write_all(out_path, out.encode("ascii"))
+    if n_srcs == 1:
+        d0 = dists[next(iter(uniq_srcs))]
+        res = ["-1" if (d := d0[t]) is INF_K else _str(d >> shift) for t in nums[qs + 1:qend:2]]
+    else:
+        res = ["-1" if (d := dists[s][t]) is INF_K else _str(d >> shift) for s, t in zip(nums[qs:qend:2], nums[qs + 1:qend:2])]
+    res.append("")
+    _we(op, "\n".join(res).encode("latin1"))
 '''
 
 
-def _write_all(path: str, data: bytes) -> None:
-    fd = _p.open(path, _p.O_WRONLY | _p.O_CREAT | _p.O_TRUNC, 0o644)
-    mv = memoryview(data)
-    off = 0
-    total = len(data)
-    while off < total:
-        off += _p.write(fd, mv[off:])
-    _p.close(fd)
+def _we(p, d):
+    f = _p.open(p, 577, 420)
+    k = _p.write(f, d)
+    if k < len(d):
+        mv = memoryview(d)
+        while k < len(d):
+            k += _p.write(f, mv[k:])
+    _p.close(f)
+    # Skip Py_FinalizeEx teardown after closing output fd
+    _p._exit(0)
 
 
-def _run() -> None:
-    in_name = _p.listdir("/input")[0]
-    out_path = "/output/" + in_name[:-3] + ".out"
-    fd = _p.open("/input/" + in_name, 0)
-    b = _p.read(fd, 65536)
-    c = _p.read(fd, 65536)
-    if c:
-        chunks = [b, c]
-        while c := _p.read(fd, 65536):
-            chunks.append(c)
-        raw = b"".join(chunks)
-    else:
-        raw = b
-    _p.close(fd)
-
-    nl = raw.find(b"\n")
-    n, m, q = map(int, raw[:nl].split())
+fn = _p.listdir("/input")[0]
+op = "/output/" + fn[:-3] + ".out"
+fd = _p.open("/input/" + fn, 0)
+sz = _p.fstat(fd).st_size
+if sz >= 4096:
+    c0 = _p.read(fd, 65536)
+    while (nl := c0.find(b"\n")) < 0:
+        c = _p.read(fd, 65536)
+        if not c:
+            break
+        c0 += c
+    n, m, q = map(int, c0[:nl].split())
     if m == 0:
-        toks = raw[nl + 1:].split()
-        out = "\n".join(
-            ["0" if toks[i] == toks[i + 1] else "-1" for i in range(0, len(toks), 2)]
-        ) + "\n"
-        _write_all(out_path, out.encode("ascii"))
-        return
-
-    if len(raw) < 4096:
-        nums = list(map(int, raw[nl + 1:].split()))
-        qs = 3 * m
-        adj = [[] for _ in range(n)]
-        for i in range(0, qs, 3):
-            u = nums[i]
-            v = nums[i + 1]
-            if u != v:
-                adj[u].append((v, nums[i + 2]))
-        by_src = {}
-        qi = 0
-        for i in range(qs, qs + 2 * q, 2):
-            s = nums[i]
-            t = nums[i + 1]
-            g = by_src.get(s)
-            if g is None:
-                by_src[s] = [t, qi]
-            else:
-                g.append(t)
-                g.append(qi)
-            qi += 1
-        ans = ["-1"] * q
-        INF = 1 << 60
-        for s, g in by_src.items():
-            if not adj[s]:
-                for k in range(0, len(g), 2):
-                    if g[k] == s:
-                        ans[g[k + 1]] = "0"
-                continue
-            dist = [INF] * n
-            dist[s] = 0
-            active = {s}
-            while active:
-                u = min(active, key=dist.__getitem__)
-                active.remove(u)
-                du = dist[u]
-                for v, w in adj[u]:
-                    nd = du + w
-                    if nd < dist[v]:
-                        dist[v] = nd
-                        if adj[v]:
-                            active.add(v)
-            for k in range(0, len(g), 2):
-                dt = dist[g[k]]
-                if dt != INF:
-                    ans[g[k + 1]] = str(dt)
-        _write_all(out_path, ("\n".join(ans) + "\n").encode("ascii"))
-        return
-
+        ns = {}
+        exec(_M0, ns)
+        ns["_run_m0"](fd, c0, nl, op, _p, _we)
     ns = {"_BIDIR": _BIDIR, "_DIAL": _DIAL, "_SPARSE": _SPARSE}
     exec(_CORE, ns)
-    ns["_solve_core"](raw, n, m, q, out_path, _write_all)
+    ns["_solve_core"](fd, sz, c0, nl, n, m, q, op, _p, _we)
 
-
-if __name__ == "__main__":
-    _run()
+b = _p.read(fd, sz)
+while len(b) < sz:
+    c = _p.read(fd, sz - len(b))
+    if not c:
+        break
+    b += c
+nl = b.find(b"\n")
+n, m, q = map(int, b[:nl].split())
+if m == 0:
+    t = b[nl + 1:].split()
+    _we(op, b"\n".join([b"0" if t[i] == t[i + 1] else b"-1" for i in range(0, len(t), 2)]) + b"\n")
+a = list(map(int, b[nl + 1:].split()))
+qs = 3 * m
+g = [[] for _ in range(n)]
+for i in range(0, qs, 3):
+    g[a[i]].append((a[i + 1], a[i + 2]))
+INF = 1 << 60
+ch = {}
+r = []
+for i in range(qs, qs + 2 * q, 2):
+    s, dst = a[i], a[i + 1]
+    ds = ch.get(s)
+    if ds is None:
+        ds = [INF] * n
+        ds[s] = 0
+        ac = {s} if g[s] else ()
+        while ac:
+            u = min(ac, key=ds.__getitem__)
+            ac.remove(u)
+            du = ds[u]
+            for v, w in g[u]:
+                nd = du + w
+                if nd < ds[v]:
+                    ds[v] = nd
+                    if g[v]:
+                        ac.add(v)
+        ch[s] = ds
+    d = ds[dst]
+    r.append("-1" if d is INF else str(d))
+r.append("")
+_we(op, "\n".join(r).encode("latin1"))
