@@ -111,8 +111,36 @@ def _run_bidir(fd, c0, n, m, op, _SCAN, _p, _we):
 '''
 
 _DIAL = r'''
-def _run_dial(nums, n, m, q, qs, max_w, uniq_srcs, op, _we):
+def _run_dial_collect(cn, rem, fd, n, m, q, qs, op, _scan, _tr, _p, _we):
     from itertools import islice
+    nums = cn
+    if fd is not None:
+        ext = nums.extend
+        _read = _p.read
+        while True:
+            c = _read(fd, 65536)
+            if not c:
+                break
+            if rem:
+                c = rem + c
+            j = c.rfind(b"\n")
+            if j > 0:
+                ext(_scan(f"[{c[:j].translate(_tr).decode('latin1')}]", 0)[0])
+                rem = c[j + 1:]
+            elif j == 0:
+                rem = c[1:]
+            else:
+                rem = c
+        if rem:
+            if rem[-1] == 10:
+                rem = rem[:-1]
+            if rem:
+                ext(_scan(f"[{rem.translate(_tr).decode('latin1')}]", 0)[0])
+    qend = qs + 2 * q
+    uniq_srcs = set(islice(nums, qs, qend, 2))
+    max_w = max(islice(nums, 2, qs, 3))
+    if max_w > 64 or len(uniq_srcs) > 12:
+        return nums
     adj = [[] for _ in range(n)]
     it = iter(nums)
     for u, v, w in islice(zip(it, it, it), m):
@@ -157,19 +185,17 @@ def _run_dial(nums, n, m, q, qs, max_w, uniq_srcs, op, _we):
                                 b_app[(idx + w) & bmask](v)
                                 in_b += 1
     _str = str
-    qend = qs + 2 * q
     res = ["-1" if (d := dists[s][t]) is INF else _str(d) for s, t in zip(nums[qs:qend:2], nums[qs + 1:qend:2])]
     res.append("")
     _we(op, "\n".join(res).encode("latin1"))
 '''
 
 _SPARSE = r'''
-def _run_sparse(nums, n, q, qs, shift, mask, INF_K, adj, op, _we):
-    from _heapq import heappop, heappush
-    from itertools import islice
+def _run_sparse(qnums, n, q, shift, mask, INF_K, adj, op, _we):
+    from _heapq import heappop, heappush, heappushpop
     by_src = {}
     qi = 0
-    it_q = islice(nums, qs, qs + 2 * q)
+    it_q = iter(qnums)
     for s, t in zip(it_q, it_q):
         g = by_src.get(s)
         if g is None:
@@ -198,49 +224,65 @@ def _run_sparse(nums, n, q, qs, shift, mask, INF_K, adj, op, _we):
         base_k -= STRIDE
         s0 = base_k | s
         dist[s] = s0
-        h = [s0]
-        while h:
-            item = heappop(h)
+        h = []
+        item = s0
+        while True:
             u = item & mask
-            if item != dist[u]:
-                continue
-            for de in adj[u]:
-                nd = item + de
-                v = nd & mask
-                if nd < dist[v]:
-                    dist[v] = nd
-                    av = adj[v]
-                    if av is not None:
+            if item == dist[u]:
+                pend = None
+                for de in adj[u]:
+                    nd = item + de
+                    v = nd & mask
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        av = adj[v]
                         if _type(av) is _list:
-                            heappush(h, nd)
-                        else:
+                            if pend is None:
+                                pend = nd
+                            else:
+                                heappush(h, nd)
+                        elif av is not None:
                             nd += av
                             v = nd & mask
                             if nd < dist[v]:
                                 dist[v] = nd
                                 av = adj[v]
-                                if av is not None:
-                                    if _type(av) is _list:
-                                        heappush(h, nd)
+                                if _type(av) is _list:
+                                    if pend is None:
+                                        pend = nd
                                     else:
-                                        steps = 23
-                                        while True:
-                                            nd += av
-                                            v = nd & mask
-                                            if nd >= dist[v]:
-                                                break
-                                            dist[v] = nd
-                                            av = adj[v]
-                                            if av is None:
-                                                break
-                                            if _type(av) is _list:
+                                        heappush(h, nd)
+                                elif av is not None:
+                                    steps = 15
+                                    while True:
+                                        nd += av
+                                        v = nd & mask
+                                        if nd >= dist[v]:
+                                            break
+                                        dist[v] = nd
+                                        av = adj[v]
+                                        if _type(av) is _list:
+                                            if pend is None:
+                                                pend = nd
+                                            else:
                                                 heappush(h, nd)
-                                                break
-                                            steps -= 1
-                                            if steps == 0:
-                                                adj[v] = [av]
+                                            break
+                                        if av is None:
+                                            break
+                                        steps -= 1
+                                        if steps == 0:
+                                            adj[v] = [av]
+                                            if pend is None:
+                                                pend = nd
+                                            else:
                                                 heappush(h, nd)
-                                                break
+                                            break
+                if pend is not None:
+                    item = heappushpop(h, pend) if h else pend
+                    continue
+            if not h:
+                break
+            item = heappop(h)
         for k in range(0, len(g), 2):
             dt = dist[g[k]]
             if dt < limit:
@@ -272,92 +314,156 @@ _SCAN = _json.make_scanner(_C())
 _TR = bytes.maketrans(b" \n", b",,")
 
 def _solve_core(fd, sz, c0, nl, n, m, q, op, _p, _we):
-    raw_fb = None
+    nums = None
     if q >= 4000 and n >= 500:
         tail = _p.pread(fd, 4096, max(0, sz - 4096)).splitlines()[1:][-64:]
         if len(tail) >= 32 and len(set(tail)) * 2 < len(tail):
             ns = {}
             exec(_BIDIR, ns)
             raw_fb = ns["_run_bidir"](fd, c0, n, m, op, _SCAN, _p, _we)
-
-    if raw_fb is not None:
-        body = raw_fb[nl + 1:]
-        if body[-1] == 10:
-            nums = _SCAN(f"[{body.translate(_TR).decode('latin1')}0]", 0)[0]
-        else:
-            nums = _SCAN(f"[{body.translate(_TR).decode('latin1')}]", 0)[0]
-    else:
-        nums = []
-        ext = nums.extend
-        rem = c0[nl + 1:]
-        j = rem.rfind(b"\n")
-        if j > 0:
-            ext(_SCAN(f"[{rem[:j].translate(_TR).decode('latin1')}]", 0)[0])
-            rem = rem[j + 1:]
-        elif j == 0:
-            rem = rem[1:]
-        _read = _p.read
-        while True:
-            c = _read(fd, 65536)
-            if not c:
-                break
-            if rem:
-                c = rem + c
-            j = c.rfind(b"\n")
-            if j > 0:
-                ext(_SCAN(f"[{c[:j].translate(_TR).decode('latin1')}]", 0)[0])
-                rem = c[j + 1:]
-            elif j == 0:
-                rem = c[1:]
+            body = raw_fb[nl + 1:]
+            if body[-1] == 10:
+                nums = _SCAN(f"[{body.translate(_TR).decode('latin1')}0]", 0)[0]
+                nums.pop()
             else:
-                rem = c
-        if rem:
-            if rem[-1] == 10:
-                rem = rem[:-1]
-            if rem:
-                ext(_SCAN(f"[{rem.translate(_TR).decode('latin1')}]", 0)[0])
-
-    qs = 3 * m
-    qend = qs + 2 * q
-    uniq_srcs = set(islice(nums, qs, qend, 2))
-    n_srcs = len(uniq_srcs)
-
-    sample_max = max(islice(nums, 2, min(qs, 194), 3))
-    if sample_max <= 1000000000:
-        max_w = max(islice(nums, 2, qs, 3))
-        if max_w <= 64 and m >= 1000 and n_srcs <= 12:
-            ns = {}
-            exec(_DIAL, ns)
-            ns["_run_dial"](nums, n, m, q, qs, max_w, uniq_srcs, op, _we)
-            return
-        INF_D = (n - 1) * max_w + 1
-    else:
-        INF_D = 1 << 56
-
-    from _heapq import heappop, heappush
+                nums = _SCAN(f"[{body.translate(_TR).decode('latin1')}]", 0)[0]
 
     shift = (n - 1).bit_length() or 1
     mask = (1 << shift) - 1
-    INF_K = INF_D << shift
-
-    adj = [None] * n
     _type = type
     _list = list
-    it = iter(nums)
-    for u, v, w in islice(zip(it, it, it), m):
-        de = (w << shift) + (v - u)
-        cur = adj[u]
-        if cur is None:
-            adj[u] = de
-        elif _type(cur) is _list:
-            cur.append(de)
+    _scan = _SCAN
+    _tr = _TR
+    qs = 3 * m
+    adj = [None] * n
+
+    if nums is None:
+        _read = _p.read
+        rem = c0[nl + 1:]
+        while (j := rem.rfind(b"\n")) <= 0:
+            c = _read(fd, 32768)
+            if not c:
+                break
+            rem += c
+        if j > 0:
+            cn = _scan(f"[{rem[:j].translate(_tr).decode('latin1')}]", 0)[0]
+            rem = rem[j + 1:]
         else:
-            adj[u] = [cur, de]
+            if rem and rem[-1] == 10:
+                rem = rem[:-1]
+            cn = _scan(f"[{rem.translate(_tr).decode('latin1')}]", 0)[0] if rem else []
+            rem = b""
+
+        first_e = min(len(cn), qs)
+        sample_max = max(islice(cn, 2, min(first_e, 194), 3)) if first_e >= 3 else 0
+        if sample_max <= 64 and m >= 1000:
+            ns = {}
+            exec(_DIAL, ns)
+            nums = ns["_run_dial_collect"](cn, rem, fd, n, m, q, qs, op, _scan, _tr, _p, _we)
+        else:
+            qnums = []
+            qext = qnums.extend
+            rem_e = qs
+            max_w = sample_max
+            track_mw = sample_max <= 1000000000
+            while True:
+                if cn:
+                    if rem_e > 0:
+                        lc = len(cn)
+                        it = iter(cn)
+                        if rem_e >= lc:
+                            if track_mw:
+                                cmw = max(islice(cn, 2, lc, 3))
+                                if cmw > max_w:
+                                    max_w = cmw
+                                    if max_w > 1000000000:
+                                        track_mw = False
+                            for u, v, w in zip(it, it, it):
+                                de = (w << shift) + (v - u)
+                                cur = adj[u]
+                                if cur is None:
+                                    adj[u] = de
+                                elif _type(cur) is _list:
+                                    cur.append(de)
+                                else:
+                                    adj[u] = [cur, de]
+                            rem_e -= lc
+                        else:
+                            if track_mw:
+                                cmw = max(islice(cn, 2, rem_e, 3))
+                                if cmw > max_w:
+                                    max_w = cmw
+                                    if max_w > 1000000000:
+                                        track_mw = False
+                            for u, v, w in islice(zip(it, it, it), rem_e // 3):
+                                de = (w << shift) + (v - u)
+                                cur = adj[u]
+                                if cur is None:
+                                    adj[u] = de
+                                elif _type(cur) is _list:
+                                    cur.append(de)
+                                else:
+                                    adj[u] = [cur, de]
+                            rem_e = 0
+                            qext(it)
+                    else:
+                        qext(cn)
+                c = _read(fd, 32768)
+                if not c:
+                    if rem:
+                        if rem[-1] == 10:
+                            rem = rem[:-1]
+                        if rem:
+                            cn = _scan(f"[{rem.translate(_tr).decode('latin1')}]", 0)[0]
+                            rem = b""
+                            continue
+                    break
+                if rem:
+                    c = rem + c
+                j = c.rfind(b"\n")
+                if j > 0:
+                    cn = _scan(f"[{c[:j].translate(_tr).decode('latin1')}]", 0)[0]
+                    rem = c[j + 1:]
+                elif j == 0:
+                    cn = None
+                    rem = c[1:]
+                else:
+                    cn = None
+                    rem = c
+            uniq_srcs = set(qnums[0::2])
+            INF_D = (n - 1) * max_w + 1 if track_mw else (1 << 56)
+
+    if nums is not None:
+        qend = qs + 2 * q
+        qnums = nums[qs:qend]
+        uniq_srcs = set(qnums[0::2])
+        max_w = max(islice(nums, 2, qs, 3))
+        if max_w <= 64 and m >= 1000 and len(uniq_srcs) <= 12:
+            ns = {}
+            exec(_DIAL, ns)
+            ns["_run_dial_collect"](nums, b"", None, n, m, q, qs, op, _scan, _tr, _p, _we)
+            return
+        INF_D = (n - 1) * max_w + 1 if max_w <= 1000000000 else (1 << 56)
+        it = iter(nums)
+        for u, v, w in islice(zip(it, it, it), m):
+            de = (w << shift) + (v - u)
+            cur = adj[u]
+            if cur is None:
+                adj[u] = de
+            elif _type(cur) is _list:
+                cur.append(de)
+            else:
+                adj[u] = [cur, de]
+
+    from _heapq import heappop, heappush, heappushpop
+
+    INF_K = INF_D << shift
+    n_srcs = len(uniq_srcs)
 
     if n_srcs > 8:
         ns = {}
         exec(_SPARSE, ns)
-        ns["_run_sparse"](nums, n, q, qs, shift, mask, INF_K, adj, op, _we)
+        ns["_run_sparse"](qnums, n, q, shift, mask, INF_K, adj, op, _we)
         return
 
     dists = [None] * n
@@ -370,56 +476,72 @@ def _solve_core(fd, sz, c0, nl, n, m, q, op, _p, _we):
             continue
         if _type(aus) is not _list:
             adj[s] = [aus]
-        h = [s]
-        while h:
-            item = heappop(h)
+        h = []
+        item = s
+        while True:
             u = item & mask
-            if item != dist[u]:
-                continue
-            for de in adj[u]:
-                nd = item + de
-                v = nd & mask
-                if nd < dist[v]:
-                    dist[v] = nd
-                    av = adj[v]
-                    if av is not None:
+            if item == dist[u]:
+                pend = None
+                for de in adj[u]:
+                    nd = item + de
+                    v = nd & mask
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        av = adj[v]
                         if _type(av) is _list:
-                            heappush(h, nd)
-                        else:
+                            if pend is None:
+                                pend = nd
+                            else:
+                                heappush(h, nd)
+                        elif av is not None:
                             nd += av
                             v = nd & mask
                             if nd < dist[v]:
                                 dist[v] = nd
                                 av = adj[v]
-                                if av is not None:
-                                    if _type(av) is _list:
-                                        heappush(h, nd)
+                                if _type(av) is _list:
+                                    if pend is None:
+                                        pend = nd
                                     else:
-                                        steps = 23
-                                        while True:
-                                            nd += av
-                                            v = nd & mask
-                                            if nd >= dist[v]:
-                                                break
-                                            dist[v] = nd
-                                            av = adj[v]
-                                            if av is None:
-                                                break
-                                            if _type(av) is _list:
+                                        heappush(h, nd)
+                                elif av is not None:
+                                    steps = 15
+                                    while True:
+                                        nd += av
+                                        v = nd & mask
+                                        if nd >= dist[v]:
+                                            break
+                                        dist[v] = nd
+                                        av = adj[v]
+                                        if _type(av) is _list:
+                                            if pend is None:
+                                                pend = nd
+                                            else:
                                                 heappush(h, nd)
-                                                break
-                                            steps -= 1
-                                            if steps == 0:
-                                                adj[v] = [av]
+                                            break
+                                        if av is None:
+                                            break
+                                        steps -= 1
+                                        if steps == 0:
+                                            adj[v] = [av]
+                                            if pend is None:
+                                                pend = nd
+                                            else:
                                                 heappush(h, nd)
-                                                break
+                                            break
+                if pend is not None:
+                    item = heappushpop(h, pend) if h else pend
+                    continue
+            if not h:
+                break
+            item = heappop(h)
 
     _str = str
     if n_srcs == 1:
         d0 = dists[next(iter(uniq_srcs))]
-        res = ["-1" if (d := d0[t]) is INF_K else _str(d >> shift) for t in nums[qs + 1:qend:2]]
+        res = ["-1" if (d := d0[t]) is INF_K else _str(d >> shift) for t in qnums[1::2]]
     else:
-        res = ["-1" if (d := dists[s][t]) is INF_K else _str(d >> shift) for s, t in zip(nums[qs:qend:2], nums[qs + 1:qend:2])]
+        res = ["-1" if (d := dists[s][t]) is INF_K else _str(d >> shift) for s, t in zip(qnums[0::2], qnums[1::2])]
     res.append("")
     _we(op, "\n".join(res).encode("latin1"))
 '''
@@ -442,9 +564,9 @@ op = "/output/" + fn[:-3] + ".out"
 fd = _p.open("/input/" + fn, 0)
 sz = _p.fstat(fd).st_size
 if sz >= 4096:
-    c0 = _p.read(fd, 65536)
+    c0 = _p.read(fd, 32768)
     while (nl := c0.find(b"\n")) < 0:
-        c = _p.read(fd, 65536)
+        c = _p.read(fd, 32768)
         if not c:
             break
         c0 += c
