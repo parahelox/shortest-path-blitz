@@ -4,10 +4,10 @@ def _r(fd,c0,nl,n,m,q,op,_p,bp,_S,_tr):
   c=rd(fd,24576)
   if not c:break
   rem+=c
- if j>0:cn=_sc(f"[{rem[:j].translate(_t).decode('latin1')}]",0)[0];rem=rem[j+1:]
+ if j>0:cn=_sc(f"[{rem[:j].translate(_t).decode()}]",0)[0];rem=rem[j+1:]
  else:
   if rem and rem[-1]==10:rem=rem[:-1]
-  cn=_sc(f"[{rem.translate(_t).decode('latin1')}]",0)[0] if rem else[];rem=b""
+  cn=_sc(f"[{rem.translate(_t).decode()}]",0)[0] if rem else[];rem=b""
  fe=min(len(cn),qs);sm=max(cn[2:min(fe,194):3]) if fe>=3 else 0;di_fb=None
  if sm<=64 and m>=1000:
   f=_p.open(bp+"di.py",0);s=b""
@@ -34,11 +34,11 @@ def _r(fd,c0,nl,n,m,q,op,_p,bp,_S,_tr):
    if not c:
     if rem:
      if rem[-1]==10:rem=rem[:-1]
-     if rem:cn=_sc(f"[{rem.translate(_t).decode('latin1')}]",0)[0];rem=b"";continue
+     if rem:cn=_sc(f"[{rem.translate(_t).decode()}]",0)[0];rem=b"";continue
     break
    if rem:c=rem+c
    j=c.rfind(b"\n")
-   if j>0:cn=_sc(f"[{c[:j].translate(_t).decode('latin1')}]",0)[0];rem=c[j+1:]
+   if j>0:cn=_sc(f"[{c[:j].translate(_t).decode()}]",0)[0];rem=c[j+1:]
    elif j==0:rem=c[1:]
    else:rem=c
   us=set(qn[0::2])

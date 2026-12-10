@@ -19,11 +19,11 @@ def _r(cn,rem,fd,n,m,q,qs,op,_S,_tr,_p):
   if not c:
    if rem:
     if rem[-1]==10:rem=rem[:-1]
-    if rem:cn=_S(f"[{rem.translate(_tr).decode('latin1')}]",0)[0];rem=b"";continue
+    if rem:cn=_S(f"[{rem.translate(_tr).decode()}]",0)[0];rem=b"";continue
    break
   if rem:c=rem+c
   j=c.rfind(b"\n")
-  if j>0:cn=_S(f"[{c[:j].translate(_tr).decode('latin1')}]",0)[0];rem=c[j+1:]
+  if j>0:cn=_S(f"[{c[:j].translate(_tr).decode()}]",0)[0];rem=c[j+1:]
   elif j==0:rem=c[1:]
   else:rem=c
  us=set(qn[0::2])
