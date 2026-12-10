@@ -19,11 +19,11 @@ def _r(cn,rem,fd,n,m,q,qs,op,_S,_tr,_p):
   if not c:
    if rem:
     if rem[-1]==10:rem=rem[:-1]
-    if rem:cn=_S(f"[{rem.translate(_tr).decode()}]",0)[0];rem=b"";continue
+    if rem:cn=_S(f"[{rem.translate(_tr).decode('latin1')}]",0)[0];rem=b"";continue
    break
   if rem:c=rem+c
   j=c.rfind(b"\n")
-  if j>0:cn=_S(f"[{c[:j].translate(_tr).decode()}]",0)[0];rem=c[j+1:]
+  if j>0:cn=_S(f"[{c[:j].translate(_tr).decode('latin1')}]",0)[0];rem=c[j+1:]
   elif j==0:rem=c[1:]
   else:rem=c
  us=set(qn[0::2])
@@ -57,5 +57,6 @@ def _r(cn,rem,fd,n,m,q,qs,op,_S,_tr,_p):
  for i in range(0,nq,4096):
   if d0 is not None:out=("\n".join(["-1" if(x:=d0[t]) is INF else _s(x) for t in qn[i+1:i+4096:2]])+"\n").encode()
   else:itq=iter(qn[i:i+4096]);out=("\n".join(["-1" if(x:=ds[s][t]) is INF else _s(x) for s,t in zip(itq,itq)])+"\n").encode()
-  while out:out=out[_p.write(f,out):]
+  k=_p.write(f,out)
+  while k<len(out):k+=_p.write(f,out[k:])
  _p.close(f);_p._exit(0)
