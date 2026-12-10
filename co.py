@@ -97,6 +97,5 @@ def _r(fd,c0,nl,n,m,q,op,_p,bp,_S,_tr):
  for i in range(0,nq,4096):
   if d0 is not None:out=("\n".join(["-1" if(x:=d0[t]) is IK else _s(x>>sh) for t in qn[i+1:i+4096:2]])+"\n").encode()
   else:itq=iter(qn[i:i+4096]);out=("\n".join(["-1" if(x:=ds[s][t]) is IK else _s(x>>sh) for s,t in zip(itq,itq)])+"\n").encode()
-  k=_p.write(f,out)
-  while k<len(out):k+=_p.write(f,out[k:])
+  while out:out=out[_p.write(f,out):]
  _p.close(f);_p._exit(0)

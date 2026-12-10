@@ -89,6 +89,6 @@ def _r(fd,c0,nl,n,m,sz,op,_p,_S,_tr):
   for u in tr:dr[u]=IK
  f=_p.open(op,577,420);g=av.__getitem__
  for ck in qcs:
-  out=b"\n".join(map(g,ck))+b"\n";k=_p.write(f,out)
-  while k<len(out):k+=_p.write(f,out[k:])
+  out=b"\n".join(map(g,ck))+b"\n"
+  while out:out=out[_p.write(f,out):]
  _p.close(f);_p._exit(0)

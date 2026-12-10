@@ -5,8 +5,8 @@ if m==0:
  cs=[c0[nl+1:]]
  while c:=_p.read(fd,65536):cs.append(c)
  t=b"".join(cs).split();d=b"\n".join([b"0" if t[i]==t[i+1] else b"-1" for i in range(0,len(t),2)])+b"\n"
- f=_p.open(op,577,420);k=0
- while k<len(d):k+=_p.write(f,d[k:])
+ f=_p.open(op,577,420)
+ while d:d=d[_p.write(f,d):]
  _p.close(f);_p._exit(0)
 import gc,_json
 gc.disable()

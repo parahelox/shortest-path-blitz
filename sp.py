@@ -59,6 +59,6 @@ def _r(qn,n,q,sh,mk,IK,ad,op,_p):
    if dt<lm:ans[g[k+1]]=_s((dt-bk)>>sh)
  f=_p.open(op,577,420)
  for i in range(0,q,2048):
-  out=("\n".join(ans[i:i+2048])+"\n").encode();k=_p.write(f,out)
-  while k<len(out):k+=_p.write(f,out[k:])
+  out=("\n".join(ans[i:i+2048])+"\n").encode()
+  while out:out=out[_p.write(f,out):]
  _p.close(f);_p._exit(0)
